@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WAF Management Dashboard</title>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel for JSX compilation in browser -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { background-color: #f3f4f6; }
+    </style>
+</head>
+<body class="text-gray-900 font-sans antialiased">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const API_ENDPOINT = "https://dcby7ai057.execute-api.us-east-1.amazonaws.com";
+
+        function App() {
+            const [ip, setIp] = React.useState('');
+            const [reason, setReason] = React.useState('');
+            const [loading, setLoading] = React.useState(false);
+            const [message, setMessage] = React.useState({ text: '', type: '' });
+            const [blockedIps, setBlockedIps] = React.useState([]);
+            const [fetching, setFetching] = React.useState(false);
+
+            const fetchBlockedIps = async () => {
+                setFetching(true);
+                try {
+                    const response = await fetch(`${API_ENDPOINT}/block`);
+                    if (!response.ok) throw new Error('Failed to fetch blocked IPs');
+                    const data = await response.json();
+                    setBlockedIps(data);
+                } catch (err) {
+                    console.error('Error fetching blocked IPs:', err);
+                } finally {
+                    setFetching(false);
+                }
+            };
+
+            React.useEffect(() => {
+                fetchBlockedIps();
+            }, []);
+
+            const handleAdd = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setMessage({ text: '', type: '' });
+                try {
+                    const response = await fetch(`${API_ENDPOINT}/block`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ip, reason })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || data || 'Failed to add IP');
+                    setMessage({ text: `Success: ${data}`, type: 'success' });
+                    setIp(''); setReason('');
+                    fetchBlockedIps(); // Refresh the list
+                } catch (err) {
+                    setMessage({ text: err.message, type: 'error' });
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleRemove = async (e, ipToRemove) => {
+                if (e) e.preventDefault();
+                const targetIp = ipToRemove || ip;
+                if (!targetIp) {
+                     setMessage({ text: 'Please enter an IP to remove', type: 'error' });
+                     return;
+                }
+                setLoading(true);
+                setMessage({ text: '', type: '' });
+                try {
+                    const encodedIp = encodeURIComponent(targetIp);
+                    const response = await fetch(`${API_ENDPOINT}/block/${encodedIp}`, {
+                        method: 'DELETE'
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || data || 'Failed to remove IP');
+                    setMessage({ text: `Success: ${data}`, type: 'success' });
+                    if (!ipToRemove) setIp(''); 
+                    fetchBlockedIps(); // Refresh the list
+                } catch (err) {
+                    setMessage({ text: err.message, type: 'error' });
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="min-h-screen py-12 px-4 sm:px-6 lg:px-8">
+                    <div className="max-w-md mx-auto bg-white rounded-lg shadow-md overflow-hidden md:max-w-2xl">
+                        <div className="p-8">
+                            <h2 className="block mt-1 text-lg leading-tight font-medium text-black mb-6">
+                                AWS WAF IP Blocklist Manager
+                            </h2>
+                            
+                            {message.text && (
+                                <div className={`mb-4 p-4 rounded ${message.type === 'error' ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
+                                    {message.text}
+                                </div>
+                            )}
+
+                            <form className="space-y-4 mb-10">
+                                <div>
+                                    <label htmlFor="ip" className="block text-sm font-medium text-gray-700">IP Address or CIDR</label>
+                                    <input
+                                        type="text"
+                                        id="ip"
+                                        value={ip}
+                                        onChange={(e) => setIp(e.target.value)}
+                                        className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                        placeholder="192.168.1.1 or 10.0.0.0/24"
+                                    />
+                                </div>
+                                <div>
+                                    <label htmlFor="reason" className="block text-sm font-medium text-gray-700">Reason (for auditing)</label>
+                                    <input
+                                        type="text"
+                                        id="reason"
+                                        value={reason}
+                                        onChange={(e) => setReason(e.target.value)}
+                                        className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+                                        placeholder="Suspicious activity detected in logs"
+                                    />
+                                </div>
+                                <div className="flex space-x-4 pt-4">
+                                    <button
+                                        onClick={handleAdd}
+                                        disabled={loading}
+                                        className="flex-1 bg-indigo-600 border border-transparent rounded-md shadow-sm py-2 px-4 inline-flex justify-center text-sm font-medium text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50"
+                                    >
+                                        {loading ? 'Processing...' : 'Block IP'}
+                                    </button>
+                                    <button
+                                        onClick={(e) => handleRemove(e)}
+                                        disabled={loading}
+                                        className="flex-1 bg-white border border-gray-300 rounded-md shadow-sm py-2 px-4 inline-flex justify-center text-sm font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50"
+                                    >
+                                        Unblock IP
+                                    </button>
+                                </div>
+                            </form>
+
+                            <div className="border-t pt-6">
+                                <div className="flex justify-between items-center mb-4">
+                                    <h3 className="text-md font-semibold text-gray-900">Currently Blocked IPs</h3>
+                                    <button 
+                                        onClick={fetchBlockedIps}
+                                        className="text-indigo-600 hover:text-indigo-900 text-sm font-medium"
+                                        disabled={fetching}
+                                    >
+                                        {fetching ? 'Refreshing...' : 'Refresh'}
+                                    </button>
+                                </div>
+                                
+                                {blockedIps.length === 0 ? (
+                                    <p className="text-sm text-gray-500 italic">No IPs currently blocked.</p>
+                                ) : (
+                                    <div className="bg-gray-50 rounded-md overflow-hidden">
+                                        <ul className="divide-y divide-gray-200">
+                                            {blockedIps.map((blockedIp) => (
+                                                <li key={blockedIp} className="px-4 py-3 flex justify-between items-center">
+                                                    <span className="text-sm font-mono text-gray-700">{blockedIp}</span>
+                                                    <button 
+                                                        onClick={() => handleRemove(null, blockedIp)}
+                                                        disabled={loading}
+                                                        className="text-red-600 hover:text-red-900 text-sm font-medium disabled:opacity-50"
+                                                    >
+                                                        Unblock
+                                                    </button>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
